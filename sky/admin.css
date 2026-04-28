@@ -1571,3 +1571,19 @@ body::after {
 .analytics-card:nth-child(1) { animation-delay: 0.25s; }
 .analytics-card:nth-child(2) { animation-delay: 0.3s; }
 .notifications-card { animation-delay: 0.35s; }
+#loginCaptchaText,
+#signupCaptchaText,
+#forgotCaptchaText {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-width: 120px !important;
+    min-height: 45px !important;
+    font-size: 22px !important;
+    font-weight: 800 !important;
+    letter-spacing: 4px !important;
+    color: #14532d !important;
+    z-index: 999 !important;
+}

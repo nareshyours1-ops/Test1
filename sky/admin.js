@@ -1,14 +1,29 @@
-const captchas = { login:'', signup:'', forgot:'' };
+const API_BASE_URL = "/api";
+
+const captchas = { login: '', signup: '', forgot: '' };
+
 function generateCaptcha(type) {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
     let code = '';
-    for (let i = 0; i < 5; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+
+    for (let i = 0; i < 5; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+
     captchas[type] = code;
-    document.getElementById(type + 'CaptchaText').textContent = code;
+
+    const captchaBox = document.getElementById(type + 'CaptchaText');
+
+    if (captchaBox) {
+        captchaBox.textContent = code;
+    }
 }
-generateCaptcha('login');
-generateCaptcha('signup');
-generateCaptcha('forgot');
+
+window.addEventListener("DOMContentLoaded", function () {
+    generateCaptcha('login');
+    generateCaptcha('signup');
+    generateCaptcha('forgot');
+});
 
 // ===== PAGE NAVIGATION =====
 function showPage(pageId) {
@@ -84,12 +99,17 @@ function showDashboard(email) {
 }
 
 function handleLogout() {
+    localStorage.removeItem("token");
+    localStorage.removeItem("admin");
+
     document.getElementById('dashboardWrapper').classList.remove('active');
     document.getElementById('authWrapper').style.display = 'flex';
     document.body.style.alignItems = '';
+
     showToast('Signed out successfully');
     showPage('loginPage');
 }
+
 
 // ===== NAV ITEMS =====
 document.querySelectorAll('.nav-item[data-page]').forEach(item => {
@@ -117,6 +137,7 @@ document.querySelectorAll('.nav-item[data-page]').forEach(item => {
         } else if (page === 'opportunity') {
             document.getElementById('opportunitySection').classList.add('active');
             document.getElementById('pageTitle').textContent = 'Opportunity Management';
+            loadOpportunities();
         } else if (page === 'reports') {
             document.getElementById('reportsSection').classList.add('active');
             document.getElementById('pageTitle').textContent = 'Reports and Analytics';
@@ -320,92 +341,229 @@ function openOpportunityModal() {
 function closeOpportunityModal() {
     document.getElementById('opportunityModal').classList.remove('active');
 }
+async function loadOpportunities() {
+    const token = localStorage.getItem("token");
 
-// Close modal when clicking outside
-document.getElementById('opportunityModal').addEventListener('click', function(e) {
-    if (e.target === this) {
-        closeOpportunityModal();
+    if (!token) return;
+
+    try {
+            const response = await fetch(`${API_BASE_URL}/opportunities`, {
+                method: "GET",
+                headers: {
+                    "Authorization": `Bearer ${token}`
+                }
+        });
+
+        const opportunities = await response.json();
+
+        if (!response.ok) {
+            showToast(opportunities.message || "Failed to load opportunities");
+            return;
+        }
+
+        const grid = document.querySelector('.opportunities-grid');
+        if (!grid) return;
+
+        grid.innerHTML = "";
+
+        if (opportunities.length === 0) {
+            grid.innerHTML = `<p style="padding:20px;">No opportunities created yet.</p>`;
+            return;
+        }
+
+        opportunities.forEach(opp => {
+            addOpportunityCard(opp);
+        });
+
+    } catch (error) {
+        console.error(error);
+        showToast("Unable to load opportunities");
     }
-});
+}
 
-// Handle opportunity form submission
-        document.getElementById('opportunityForm').addEventListener('submit', function(e) {
-            e.preventDefault();
+function addOpportunityCard(opp) {
+    const grid = document.querySelector('.opportunities-grid');
+    if (!grid) return;
 
-            // collect values
-            const name = document.getElementById('oppName').value.trim();
-            const duration = document.getElementById('oppDuration').value.trim();
-            const startDate = document.getElementById('oppStartDate').value;
-            const description = document.getElementById('oppDescription').value.trim();
-            const skillsRaw = document.getElementById('oppSkills').value.trim();
-            const category = document.getElementById('oppCategory').value;
-            const futureOpportunities = document.getElementById('oppFuture').value.trim();
-            const maxApplicants = document.getElementById('oppMaxApplicants').value.trim();
+    const skillsArray = typeof opp.skills === "string"
+        ? opp.skills.split(',').map(s => s.trim()).filter(Boolean)
+        : [];
 
-            // basic validation
-            if (!name || !duration || !startDate || !description || !skillsRaw || !category || !futureOpportunities) {
-                showToast('Please fill all required fields');
+    const card = document.createElement('div');
+    card.className = 'opportunity-card';
+
+    card.innerHTML = `
+        <div class="opportunity-card-header">
+            <h5>${escapeHtml(opp.name)}</h5>
+            <div class="opportunity-meta">
+                <span>${escapeHtml(opp.duration)}</span>
+                <span>${escapeHtml(opp.startDate)}</span>
+            </div>
+        </div>
+
+        <p class="opportunity-description">${escapeHtml(opp.description)}</p>
+
+        <div class="opportunity-skills">
+            <div class="opportunity-skills-label">Skills You'll Gain</div>
+            <div class="skills-tags">
+                ${skillsArray.map(s => `<span class="skill-tag">${escapeHtml(s)}</span>`).join('')}
+            </div>
+        </div>
+
+        <div class="opportunity-footer">
+            <span class="applicants-count">
+                ${opp.maxApplicants ? escapeHtml(opp.maxApplicants) : 0} applicants
+            </span>
+
+            <div style="display:flex; gap:8px;">
+                <button class="view-course-btn view-details-btn" style="width:auto; padding:8px 12px;">
+                    View
+                </button>
+
+                <button class="view-course-btn edit-opp-btn" style="width:auto; padding:8px 12px; background:#2563eb;">
+                    Edit
+                </button>
+
+                <button class="view-course-btn delete-opp-btn" style="width:auto; padding:8px 12px; background:#dc2626;">
+                    Delete
+                </button>
+            </div>
+        </div>
+    `;
+
+    const viewBtn = card.querySelector('.view-details-btn');
+    viewBtn.addEventListener('click', function () {
+        openOpportunityDetails(opp.name, {
+            duration: opp.duration,
+            startDate: opp.startDate,
+            description: opp.description,
+            skills: skillsArray,
+            applicants: opp.maxApplicants ? opp.maxApplicants : 0,
+            futureOpportunities: opp.futureOpportunities || '',
+            prerequisites: ''
+        });
+    });
+
+    const editBtn = card.querySelector('.edit-opp-btn');
+    editBtn.addEventListener('click', function () {
+        document.getElementById('oppName').value = opp.name;
+        document.getElementById('oppDuration').value = opp.duration;
+        document.getElementById('oppStartDate').value = opp.startDate;
+        document.getElementById('oppDescription').value = opp.description;
+        document.getElementById('oppSkills').value = opp.skills;
+        document.getElementById('oppCategory').value = opp.category;
+        document.getElementById('oppFuture').value = opp.futureOpportunities || '';
+        document.getElementById('oppMaxApplicants').value = opp.maxApplicants || "";
+
+        localStorage.setItem("editingOpportunityId", opp.id);
+        openOpportunityModal();
+    });
+
+    const deleteBtn = card.querySelector('.delete-opp-btn');
+    deleteBtn.addEventListener('click', async function () {
+        const confirmDelete = confirm("Are you sure you want to delete this opportunity?");
+        if (!confirmDelete) return;
+
+        const token = localStorage.getItem("token");
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/opportunities/${opp.id}`, {
+                method: "DELETE",
+                headers: {
+                    "Authorization": `Bearer ${token}`
+                }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                showToast(data.message || "Delete failed");
                 return;
             }
 
-            // parse skills
-            const skills = skillsRaw.split(',').map(s => s.trim()).filter(Boolean);
+            showToast("Opportunity deleted successfully");
+            loadOpportunities();
 
-            // create opportunity card element
-            const card = document.createElement('div');
-            card.className = 'opportunity-card';
+        } catch (error) {
+            console.error(error);
+            showToast("Backend connection failed");
+        }
+    });
 
-            // header and meta
-            const headerHtml = `
-                <div class="opportunity-card-header">
-                    <h5>${escapeHtml(name)}</h5>
-                    <div class="opportunity-meta">
-                        <span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>${escapeHtml(duration)}</span>
-                        <span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${escapeHtml(startDate)}</span>
-                    </div>
-                </div>
-                <p class="opportunity-description">${escapeHtml(description)}</p>
-            `;
+    grid.appendChild(card);
+}
+// Handle opportunity form submission
 
-            // skills tags
-            const skillsHtml = `<div class="opportunity-skills"><div class="opportunity-skills-label">Skills You'll Gain</div><div class="skills-tags">
-                ${skills.map(s => `<span class="skill-tag">${escapeHtml(s)}</span>`).join('')}
-            </div></div>`;
+document.getElementById('opportunityForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
 
-            // footer
-            const applicantsCount = maxApplicants ? `${parseInt(maxApplicants,10)} applicants` : '0 applicants';
-            const footerHtml = `
-                <div class="opportunity-footer">
-                    <span class="applicants-count">${escapeHtml(applicantsCount)}</span>
-                    <button class="view-course-btn" style="width: auto; padding: 8px 16px;">View Details</button>
-                </div>
-            `;
+    const token = localStorage.getItem("token");
 
-            card.innerHTML = headerHtml + skillsHtml + footerHtml;
+    if (!token) {
+        showToast("Please login first");
+        return;
+    }
 
-            // wire up the View Details button to open details modal
-            const viewBtn = card.querySelector('.view-course-btn');
-            viewBtn.addEventListener('click', function() {
-                openOpportunityDetails(name, {
-                    duration: duration,
-                    startDate: startDate,
-                    description: description,
-                    skills: skills,
-                    applicants: maxApplicants ? parseInt(maxApplicants,10) : 0,
-                    futureOpportunities: futureOpportunities,
-                    prerequisites: ''
-                });
-            });
+    const name = document.getElementById('oppName').value.trim();
+    const duration = document.getElementById('oppDuration').value.trim();
+    const startDate = document.getElementById('oppStartDate').value;
+    const description = document.getElementById('oppDescription').value.trim();
+    const skillsRaw = document.getElementById('oppSkills').value.trim();
+    const category = document.getElementById('oppCategory').value;
+    const futureOpportunities = document.getElementById('oppFuture').value.trim();
+    const maxApplicants = document.getElementById('oppMaxApplicants').value.trim();
 
-            // append to grid
-            const grid = document.querySelector('.opportunities-grid');
-            if (grid) grid.appendChild(card);
+    if (!name || !duration || !startDate || !description || !skillsRaw || !category || !futureOpportunities) {
+        showToast('Please fill all required fields');
+        return;
+    }
 
-            showToast('Opportunity created successfully!');
-            closeOpportunityModal();
-            this.reset();
+    const editingId = localStorage.getItem("editingOpportunityId");
+
+    const url = editingId
+        ? `${API_BASE_URL}/opportunities/${editingId}`
+        : `${API_BASE_URL}/opportunities`;
+
+    const method = editingId ? "PUT" : "POST";
+
+    try {
+        const response = await fetch(url, {
+            method: method,
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${token}`
+            },
+            body: JSON.stringify({
+                name: name,
+                duration: duration,
+                startDate: startDate,
+                description: description,
+                skills: skillsRaw,
+                category: category,
+                futureOpportunities: futureOpportunities,
+                maxApplicants: maxApplicants ? parseInt(maxApplicants) : null
+            })
         });
 
+        const data = await response.json();
+
+        if (!response.ok) {
+            showToast(data.message || "Failed to save opportunity");
+            return;
+        }
+
+        showToast(editingId ? "Opportunity updated successfully!" : "Opportunity created successfully!");
+
+        localStorage.removeItem("editingOpportunityId");
+        closeOpportunityModal();
+        this.reset();
+        loadOpportunities();
+
+    } catch (error) {
+        console.error(error);
+        showToast("Backend connection failed");
+    }
+});
         // small helper to avoid HTML injection when inserting text
         function escapeHtml(str) {
             return String(str)
@@ -632,67 +790,194 @@ function filterVerifiers() {
 }
 
 // ===== LOGIN =====
-document.getElementById('loginForm').addEventListener('submit', function(e) {
+
+document.getElementById('loginForm').addEventListener('submit', async function (e) {
     e.preventDefault();
     clearAllErrors('loginForm');
+
     let valid = true;
+
     const email = document.getElementById('loginEmail').value.trim();
     const password = document.getElementById('loginPassword').value.trim();
     const captchaInput = document.getElementById('loginCaptchaInput').value.trim();
 
-    if (!email || !isValidEmail(email)) { showError('loginEmailErr'); document.getElementById('loginEmail').classList.add('error'); valid = false; }
-    if (!password) { showError('loginPasswordErr','Please enter your password'); document.getElementById('loginPassword').classList.add('error'); valid = false; }
-    if (!captchaInput) { showError('loginCaptchaErr','Please enter the captcha code'); valid = false; }
-    else if (captchaInput !== captchas.login) { showError('loginCaptchaErr','Captcha does not match. Please try again.'); valid = false; generateCaptcha('login'); }
+    if (!email || !isValidEmail(email)) {
+        showError('loginEmailErr');
+        document.getElementById('loginEmail').classList.add('error');
+        valid = false;
+    }
 
-    if (!valid) { shakeForm('loginForm'); return; }
+    if (!password) {
+        showError('loginPasswordErr', 'Please enter your password');
+        document.getElementById('loginPassword').classList.add('error');
+        valid = false;
+    }
 
-    showToast('Login successful! Redirecting...');
-    setTimeout(() => showDashboard(email), 1200);
-    generateCaptcha('login');
+   
+
+    if (!valid) {
+        shakeForm('loginForm');
+        return;
+    }
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/login`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                email: email,
+                password: password
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            showToast(data.message || "Invalid email or password");
+            generateCaptcha('login');
+            return;
+        }
+
+        localStorage.setItem("token", data.token);
+        localStorage.setItem("admin", JSON.stringify(data.admin));
+
+        showToast("Login successful! Redirecting...");
+        generateCaptcha('login');
+
+        setTimeout(() => {
+            showDashboard(email);
+            loadOpportunities();
+        }, 1000);
+
+    } catch (error) {
+        console.error(error);
+        showToast("Backend not running. Please start python app.py");
+    }
 });
-
 // ===== SIGNUP =====
-document.getElementById('signupForm').addEventListener('submit', function(e) {
+document.getElementById('signupForm').addEventListener('submit', async function (e) {
     e.preventDefault();
     clearAllErrors('signupForm');
+
     let valid = true;
+
     const name = document.getElementById('signupName').value.trim();
     const email = document.getElementById('signupEmail').value.trim();
     const password = document.getElementById('signupPassword').value.trim();
     const confirmPassword = document.getElementById('signupConfirmPassword').value.trim();
     const captchaInput = document.getElementById('signupCaptchaInput').value.trim();
 
-    if (!name) { showError('signupNameErr'); document.getElementById('signupName').classList.add('error'); valid = false; }
-    if (!email || !isValidEmail(email)) { showError('signupEmailErr'); document.getElementById('signupEmail').classList.add('error'); valid = false; }
-    if (!password || password.length < 8) { showError('signupPasswordErr'); document.getElementById('signupPassword').classList.add('error'); valid = false; }
-    if (!confirmPassword || password !== confirmPassword) { showError('signupConfirmPasswordErr'); document.getElementById('signupConfirmPassword').classList.add('error'); valid = false; }
-    if (!captchaInput) { showError('signupCaptchaErr','Please enter the captcha code'); valid = false; }
-    else if (captchaInput !== captchas.signup) { showError('signupCaptchaErr','Captcha does not match.'); valid = false; generateCaptcha('signup'); }
+    if (!name) {
+        showError('signupNameErr');
+        document.getElementById('signupName').classList.add('error');
+        valid = false;
+    }
 
-    if (!valid) { shakeForm('signupForm'); return; }
-    showToast('Account created successfully!');
-    generateCaptcha('signup');
-    this.reset(); checkStrength('');
-    setTimeout(() => showPage('loginPage'), 1500);
+    if (!email || !isValidEmail(email)) {
+        showError('signupEmailErr');
+        document.getElementById('signupEmail').classList.add('error');
+        valid = false;
+    }
+
+    if (!password || password.length < 8) {
+        showError('signupPasswordErr');
+        document.getElementById('signupPassword').classList.add('error');
+        valid = false;
+    }
+
+    if (!confirmPassword || password !== confirmPassword) {
+        showError('signupConfirmPasswordErr');
+        document.getElementById('signupConfirmPassword').classList.add('error');
+        valid = false;
+    }
+
+    
+
+    if (!valid) {
+        shakeForm('signupForm');
+        return;
+    }
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/signup`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                fullName: name,
+                email: email,
+                password: password,
+                confirmPassword: confirmPassword
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            showToast(data.message || "Signup failed");
+            return;
+        }
+
+        showToast("Account created successfully!");
+        generateCaptcha('signup');
+        this.reset();
+        checkStrength('');
+
+        setTimeout(() => showPage('loginPage'), 1500);
+
+    } catch (error) {
+        console.error(error);
+        showToast("Backend not running. Please start python app.py");
+    }
 });
 
 // ===== FORGOT =====
-document.getElementById('forgotForm').addEventListener('submit', function(e) {
+document.getElementById('forgotForm').addEventListener('submit', async function (e) {
     e.preventDefault();
     clearAllErrors('forgotForm');
+
     let valid = true;
+
     const email = document.getElementById('forgotEmail').value.trim();
     const captchaInput = document.getElementById('forgotCaptchaInput').value.trim();
 
-    if (!email || !isValidEmail(email)) { showError('forgotEmailErr'); document.getElementById('forgotEmail').classList.add('error'); valid = false; }
-    if (!captchaInput) { showError('forgotCaptchaErr','Please enter the captcha code'); valid = false; }
-    else if (captchaInput !== captchas.forgot) { showError('forgotCaptchaErr','Captcha does not match.'); valid = false; generateCaptcha('forgot'); }
+    if (!email || !isValidEmail(email)) {
+        showError('forgotEmailErr');
+        document.getElementById('forgotEmail').classList.add('error');
+        valid = false;
+    }
 
-    if (!valid) { shakeForm('forgotForm'); return; }
-    showToast('Reset link sent to your email!');
-    generateCaptcha('forgot');
-    this.reset();
+    
+
+    if (!valid) {
+        shakeForm('forgotForm');
+        return;
+    }
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/forgot-password`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                email: email
+            })
+        });
+
+        const data = await response.json();
+
+        showToast(data.message || "Reset link generated");
+        generateCaptcha('forgot');
+        this.reset();
+
+    } catch (error) {
+        console.error(error);
+        showToast("Backend not running. Please start python app.py");
+    }
 });
 
 // Clear errors on input
