@@ -1,0 +1,7 @@
+sky/venv/
+sky/.vs/
+sky/instance/
+.vs/
+__pycache__/
+*.pyc
+*.db
